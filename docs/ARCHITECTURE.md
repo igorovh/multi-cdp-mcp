@@ -12,8 +12,9 @@ MCP tools/call
           └─ dedicated chrome-devtools-mcp stdio client
 ```
 
-`evaluate_script`, `click`, `hover`, `navigate_page` and `new_page` pass through a thin
-layer (`src/server/page-tools.ts`): in-page timeouts, `bringToFront`, selector and
+`evaluate_script`, `click`, `hover`, `navigate_page`, `new_page` and `resize_page` pass
+through a thin layer (`src/server/page-tools.ts`): in-page timeouts, opt-in `bringToFront`
+(nothing focuses the window by default), selector and
 coordinate input through CDP `Input.dispatchMouseEvent`, and page state after a navigation
 timeout. Every other tool is forwarded unchanged.
 

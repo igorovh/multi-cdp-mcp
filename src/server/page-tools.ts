@@ -65,7 +65,7 @@ export class PageTools {
   ) {}
 
   handles(name: string): boolean {
-    return ["evaluate_script", "click", "hover", "navigate_page", "new_page"].includes(name);
+    return ["evaluate_script", "click", "hover", "navigate_page", "new_page", "resize_page"].includes(name);
   }
 
   async call(route: Route, name: string, args: Args, signal?: AbortSignal): Promise<CallToolResult> {
@@ -73,10 +73,21 @@ export class PageTools {
     delete args.bringToFront;
     const pageId = finiteNumber(args.pageId);
     if (bringToFront && pageId !== undefined && (name === "evaluate_script" || args.uid !== undefined)) {
-      await this.manager.callBackend(route, "select_page", { pageId, bringToFront: true }, { signal });
+      await this.#focus(route, pageId, signal);
     }
 
     switch (name) {
+      case "new_page":
+        // The backend opens pages in the foreground, which restores a minimized window.
+        args.background ??= !bringToFront;
+        return await this.#navigate(route, name, args, signal);
+      case "navigate_page": {
+        const result = await this.#navigate(route, name, args, signal);
+        if (bringToFront && pageId !== undefined) await this.#focus(route, pageId, signal);
+        return result;
+      }
+      case "resize_page":
+        return await this.#resize(route, args, bringToFront, signal);
       case "evaluate_script":
         return await this.#evaluate(route, args, bringToFront, signal);
       case "click":
@@ -90,6 +101,41 @@ export class PageTools {
         return await this.#pointer(route, name, args, bringToFront, signal);
       default:
         return await this.#navigate(route, name, args, signal);
+    }
+  }
+
+  async #focus(route: Route, pageId: number, signal?: AbortSignal): Promise<void> {
+    await this.manager.callBackend(route, "select_page", { pageId, bringToFront: true }, { signal });
+  }
+
+  /** The backend restores a minimized window before resizing, which also focuses it. */
+  async #resize(route: Route, args: Args, bringToFront: boolean, signal?: AbortSignal): Promise<CallToolResult> {
+    const pageId = finiteNumber(args.pageId);
+    if (!bringToFront && (await this.#windowState(route, pageId, signal)) === "minimized") {
+      return errorResult(
+        "The browser window is minimized; resizing would restore and focus it. Pass bringToFront: true " +
+          'to do that, or use emulate({ viewport: "<width>x<height>x1" }) to change the viewport only.',
+      );
+    }
+    const result = await this.manager.callBackend(route, "resize_page", args, { signal });
+    if (bringToFront && pageId !== undefined) await this.#focus(route, pageId, signal);
+    return result;
+  }
+
+  async #windowState(route: Route, pageId: number | undefined, signal?: AbortSignal): Promise<string | null> {
+    try {
+      const probe = await this.manager.callBackend(
+        route,
+        "evaluate_script",
+        { ...(pageId !== undefined ? { pageId } : {}), function: pointerProbeFunction(), waitForStableDom: false },
+        { signal, timeoutMs: 10_000 },
+      );
+      const { token } = parseEvaluateResult<PointerTarget>(probe);
+      return await this.manager.withEnvironment(route, async (_environment, running) =>
+        running.input.windowState(await running.input.sessionForToken(token)),
+      );
+    } catch {
+      return null;
     }
   }
 
