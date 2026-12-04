@@ -1,6 +1,6 @@
 {
   "name": "multi-cdp-mcp",
-  "version": "0.2.1",
+  "version": "0.3.0",
   "description": "MCP server that gives every AI agent session its own persistent, isolated Chromium browser (Chrome, Edge, Brave, Chromium) with extension control. Built on chrome-devtools-mcp.",
   "keywords": [
     "mcp",

@@ -53,6 +53,14 @@ export class PageInput {
     await this.cdp.send("Page.bringToFront", {}, sessionId);
   }
 
+  async windowState(sessionId: string): Promise<string> {
+    const { windowId } = await this.cdp.send<{ windowId: number }>("Browser.getWindowForTarget", {}, sessionId);
+    const { bounds } = await this.cdp.send<{ bounds: { windowState?: string } }>("Browser.getWindowBounds", {
+      windowId,
+    });
+    return bounds.windowState ?? "normal";
+  }
+
   async move(sessionId: string, x: number, y: number): Promise<void> {
     await this.cdp.send("Input.dispatchMouseEvent", { type: "mouseMoved", x, y }, sessionId);
   }

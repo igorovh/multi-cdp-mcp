@@ -6,7 +6,7 @@
 opencode mcp list
 ```
 
-Run the configured command by hand (for example `bunx github:igorovh/multi-cdp-mcp#v0.2.1`). Stderr
+Run the configured command by hand (for example `bunx github:igorovh/multi-cdp-mcp#v0.3.0`). Stderr
 shows the reason: an invalid `config.json` names the bad field, and `braveExecutable`
 must be renamed to `browser.executable`. Restart OpenCode after changing MCP configuration.
 
@@ -63,6 +63,12 @@ extension's directory through `devExtensionPaths` in a new environment.
 
 The backend only reads inside its roots: the OS temp directory, `devExtensionPaths` and
 `backend.filesystemRoots`. See [`CONFIGURATION.md`](./CONFIGURATION.md).
+
+## The browser window jumps to the front
+
+Tools leave the window alone by default. `new_page` opens tabs in the background, and
+`resize_page` refuses to restore a minimized window. Pass `bringToFront: true` when the
+agent should show you the page.
 
 ## Timeouts and background tabs
 

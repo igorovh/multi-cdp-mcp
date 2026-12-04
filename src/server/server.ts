@@ -21,11 +21,11 @@ export const SERVER_INSTRUCTIONS = `Persistent, isolated Chromium browser enviro
 Identity: calls route by the session ID in _meta. If a call fails with "No caller identity", pass callerId: "<your session ID>" on every call (same value each time), or environmentId to address an environment directly.
 Environment: cdp_environment_create({name, headless?, fresh?, devExtensionPaths?}), cdp_environment_list(), cdp_environment_select({environmentId}), cdp_environment_stop({environmentId?}), cdp_environment_release().
 Extensions: cdp_extension_list() (check controllable), cdp_extension_set_enabled({extensionId, enabled}), cdp_extension_reload({extensionId}), install_extension({path}).
-Pages: list_pages(), select_page({pageId, bringToFront?}), new_page({url}), navigate_page({pageId, url, timeout?}), take_snapshot({pageId}), take_screenshot({pageId}).
+Pages: list_pages(), select_page({pageId, bringToFront?}), new_page({url, bringToFront?}), navigate_page({pageId, url, timeout?, bringToFront?}), resize_page({pageId, width, height, bringToFront?}), take_snapshot({pageId}), take_screenshot({pageId}).
 Input: click/hover({pageId, uid | selector | x+y, bringToFront?}), fill_form({pageId, elements}), press_key({pageId, key}).
 Script: evaluate_script({pageId, function, timeout?, bringToFront?}); keep in-page waits short.
 Debug: list_console_messages({pageId}), list_network_requests({pageId}).
-Hidden tabs throttle timers and requestAnimationFrame: pass bringToFront: true for timing-sensitive work.`;
+Focus: tools never bring the browser window to the front unless you pass bringToFront: true. Do that only to show the user something, or for timing-sensitive work (hidden tabs throttle timers and requestAnimationFrame).`;
 
 function text(value: unknown, isError = false): CallToolResult {
   return {

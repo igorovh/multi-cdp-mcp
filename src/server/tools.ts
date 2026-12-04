@@ -139,6 +139,15 @@ export const PROXY_PAGE_PARAMS: Record<string, Record<string, object>> = {
     y: { type: "number", description: "Viewport y." },
     bringToFront: { type: "boolean", description: "Focus the page first." },
   },
+  new_page: {
+    bringToFront: { type: "boolean", description: "Show the page to the user; it opens in the background by default." },
+  },
+  navigate_page: {
+    bringToFront: { type: "boolean", description: "Show the page to the user afterwards; off by default." },
+  },
+  resize_page: {
+    bringToFront: { type: "boolean", description: "Allow restoring and focusing a minimized window; off by default." },
+  },
 };
 
 function firstSentence(text: string, max: number): string {

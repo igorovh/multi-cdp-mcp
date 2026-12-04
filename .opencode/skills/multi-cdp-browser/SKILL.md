@@ -25,7 +25,8 @@ Call as `tools["multi-cdp"].<name>(args)` inside `execute`. Do not search the ca
 | `cdp_extension_set_enabled` | `{ extensionId, enabled }` |
 | `cdp_extension_reload` | `{ extensionId }` |
 | `list_pages` / `select_page` | `{}` / `{ pageId, bringToFront? }` |
-| `new_page` / `navigate_page` | `{ url }` / `{ pageId, type: "url", url, timeout? }` |
+| `new_page` / `navigate_page` | `{ url, bringToFront? }` / `{ pageId, type: "url", url, timeout?, bringToFront? }` |
+| `resize_page` | `{ pageId, width, height, bringToFront? }` |
 | `take_snapshot` / `take_screenshot` | `{ pageId }` |
 | `click` / `hover` | `{ pageId, uid \| selector \| x+y, bringToFront?, dblClick? }` |
 | `fill_form` / `type_text` / `press_key` | `{ pageId, elements }` / `{ pageId, text }` / `{ pageId, key }` |
@@ -55,8 +56,10 @@ ask them to sign in. The profile keeps that login across stop and resume.
 3. Controls that hide on mouse-out (video players, menus) invalidate snapshot `uid`s. Use
    `hover({ pageId, selector })`, then `click({ pageId, selector })`; the pointer stays
    where `hover` left it.
-4. Background tabs throttle timers and `requestAnimationFrame`. Pass `bringToFront: true`
-   to `evaluate_script`, `click` or `hover` for anything timing-sensitive.
+4. No tool brings the browser window to the front by default, so the user can keep working.
+   Pass `bringToFront: true` only to show the user something, or for timing-sensitive
+   `evaluate_script`, `click` or `hover` calls (background tabs throttle timers and
+   `requestAnimationFrame`).
 5. Keep in-page waits under about 15 s. For longer scripts pass `timeout` (ms, max 170000)
    to `evaluate_script`.
 6. A navigation timeout usually means the load event was slow, not that the page failed.

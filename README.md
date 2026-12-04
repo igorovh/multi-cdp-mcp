@@ -32,7 +32,8 @@ OpenCode conversation C ─┘                 └─ environment C ─ browser 
 - **Headless or visible.** Headless by default; pass `headless: false` when a human has to
   log in or watch.
 - **Agent-friendly page tools.** `evaluate_script` gets an in-page `timeout`; `click` and
-  `hover` accept a CSS `selector` or `x`/`y`; `bringToFront` avoids throttled background tabs.
+  `hover` accept a CSS `selector` or `x`/`y`; no tool steals window focus unless
+  you pass `bringToFront: true`.
 - **Survives crashes.** Browsers outlive the server. A restarted server reconnects to them
   after checking each browser's profile path.
 - **Agent skill included.** Teaches the agent when to use visible windows, how to test
@@ -59,7 +60,7 @@ Add the server to your OpenCode config (`~/.config/opencode/opencode.jsonc`, or
     "servers": {
       "multi-cdp": {
         "type": "local",
-        "command": ["bunx", "github:igorovh/multi-cdp-mcp#v0.2.1"],
+        "command": ["bunx", "github:igorovh/multi-cdp-mcp#v0.3.0"],
         "codemode": true,
         "timeout": { "startup": 60000, "catalog": 30000, "execution": 600000 }
       }
@@ -68,7 +69,7 @@ Add the server to your OpenCode config (`~/.config/opencode/opencode.jsonc`, or
 }
 ```
 
-`#v0.2.1` pins a release. Change it to a newer tag to upgrade; without a tag, `bunx` may keep
+`#v0.3.0` pins a release. Change it to a newer tag to upgrade; without a tag, `bunx` may keep
 using whatever version it cached first.
 
 Restart OpenCode and check that it connects:
@@ -80,13 +81,13 @@ opencode mcp list
 Then install the agent skill, so agents know how to use the tools well:
 
 ```sh
-bunx github:igorovh/multi-cdp-mcp#v0.2.1 install-skill
+bunx github:igorovh/multi-cdp-mcp#v0.3.0 install-skill
 ```
 
 It copies [`multi-cdp-browser`](./.opencode/skills/multi-cdp-browser/SKILL.md) to
 `~/.config/opencode/skills/`.
 
-Other MCP clients work the same way: run `bunx github:igorovh/multi-cdp-mcp#v0.2.1` as a stdio server.
+Other MCP clients work the same way: run `bunx github:igorovh/multi-cdp-mcp#v0.3.0` as a stdio server.
 
 <details>
 <summary>Install from a local clone instead</summary>

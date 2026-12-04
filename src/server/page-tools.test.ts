@@ -1,6 +1,65 @@
 import { describe, expect, test } from "bun:test";
-import { parseEvaluateResult, wrapWithTimeout } from "./page-tools.ts";
+import type { ProxyConfig } from "../config.ts";
+import type { EnvironmentManager } from "../environment/manager.ts";
+import { PageTools, parseEvaluateResult, wrapWithTimeout } from "./page-tools.ts";
 import { exposeDownstreamTools } from "./tools.ts";
+
+function pageTools(windowState = "normal") {
+  const calls: Array<{ name: string; args: Record<string, unknown> }> = [];
+  const manager = {
+    callBackend: async (_route: unknown, name: string, args: Record<string, unknown>) => {
+      calls.push({ name, args: { ...args } });
+      const text = name === "evaluate_script" ? '```json\n{"token":"t","point":null}\n```' : "ok";
+      return { content: [{ type: "text", text }] };
+    },
+    withEnvironment: async (_route: unknown, fn: (environment: unknown, running: unknown) => unknown) =>
+      fn({}, { input: { sessionForToken: async () => "session", windowState: async () => windowState } }),
+  } as unknown as EnvironmentManager;
+  const config = { limits: { toolTimeoutMs: 120_000, navigationTimeoutMs: 30_000 } } as ProxyConfig;
+  const tools = new PageTools(manager, config);
+  const call = (name: string, args: Record<string, unknown>) => tools.call({ sessionId: "s" }, name, args);
+  return { calls, call, names: () => calls.map((entry) => entry.name) };
+}
+
+describe("window focus", () => {
+  test("new_page opens in the background unless bringToFront is set", async () => {
+    const quiet = pageTools();
+    await quiet.call("new_page", { url: "https://example.com" });
+    expect(quiet.calls[0]!.args).toMatchObject({ background: true });
+
+    const shown = pageTools();
+    await shown.call("new_page", { url: "https://example.com", bringToFront: true });
+    expect(shown.calls[0]!.args.background).toBe(false);
+    expect(shown.calls[0]!.args).not.toHaveProperty("bringToFront");
+  });
+
+  test("navigate_page focuses the page only when asked", async () => {
+    const quiet = pageTools();
+    await quiet.call("navigate_page", { pageId: 1, url: "https://example.com" });
+    expect(quiet.names()).toEqual(["navigate_page"]);
+
+    const shown = pageTools();
+    await shown.call("navigate_page", { pageId: 1, url: "https://example.com", bringToFront: true });
+    expect(shown.calls[1]).toEqual({ name: "select_page", args: { pageId: 1, bringToFront: true } });
+  });
+
+  test("resize_page refuses to restore a minimized window without bringToFront", async () => {
+    const quiet = pageTools("minimized");
+    const result = await quiet.call("resize_page", { pageId: 1, width: 800, height: 600 });
+    expect(result.isError).toBe(true);
+    expect(quiet.names()).not.toContain("resize_page");
+
+    const shown = pageTools("minimized");
+    await shown.call("resize_page", { pageId: 1, width: 800, height: 600, bringToFront: true });
+    expect(shown.names()).toContain("resize_page");
+  });
+
+  test("resize_page resizes a normal window without focusing it", async () => {
+    const tools = pageTools("normal");
+    await tools.call("resize_page", { pageId: 1, width: 800, height: 600 });
+    expect(tools.names()).toEqual(["evaluate_script", "resize_page"]);
+  });
+});
 
 // biome-ignore lint: the wrapper is evaluated exactly as the page would.
 const compile = (source: string) => (0, eval)(`(${source})`) as (...args: unknown[]) => Promise<unknown>;
