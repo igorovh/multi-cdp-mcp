@@ -21,6 +21,8 @@ export interface EnvironmentRecord {
   /** "Load unpacked" builds inherited from the template; resolved once per environment. */
   templateUnpackedPaths?: string[];
   headless: boolean;
+  /** Shown to the user on request; cleared on stop, so a resumed browser is hidden again. */
+  visible?: boolean;
   /** Extensions the caller disabled on purpose; startup repair leaves them disabled. */
   disabledExtensionIds?: string[];
   /** Hints for crash recovery only; live process identity is always verified. */

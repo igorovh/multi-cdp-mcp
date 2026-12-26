@@ -48,6 +48,30 @@ force-killed.
 
 Stopping or deleting an environment whose browser is gone does not launch a new one.
 
+## Unseen browsers
+
+Headless browsers are rejected by some sites, for example those behind a Cloudflare check.
+On Windows a full browser therefore starts on a separate desktop (`CreateDesktopW` plus
+`STARTUPINFO.lpDesktop`, `src/browser/desktop.ts`). Pages there render with the GPU, and
+fullscreen, popups and `Page.bringToFront` work, but Windows cannot draw them on the user's
+desktop or give them its focus.
+
+Hiding windows on the user's own desktop was rejected: Chromium places popups and fullscreen
+pages on the real monitor, and another process can hide them only after a few frames.
+
+A process cannot change desktops, so showing or hiding restarts the browser. Edge restores
+its pages itself; the server opens the ones that are missing. `visible` is cleared on every
+stop, so a resumed environment is unseen again. Frames are not synced to the monitor there,
+so compare performance numbers only between browsers in the same mode.
+
+## Saved logins
+
+`cdp_login_save` copies the requested domains out of a stopped profile's cookie database into
+`<dataRoot>/logins/Cookies`. On Windows the encryption key lives in the profile's `Local
+State`, so it is stored next to them and written into each new profile. Values are never
+decrypted. Environments with another key (`fresh: true`) are refused, because their cookies
+would be unreadable next to the saved ones.
+
 ## Extension control
 
 The CDP `Extensions` domain handles unpacked extensions only and cannot enable or disable

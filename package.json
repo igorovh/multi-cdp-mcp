@@ -1,6 +1,6 @@
 {
   "name": "multi-cdp-mcp",
-  "version": "0.3.0",
+  "version": "0.4.0",
   "description": "MCP server that gives every AI agent session its own persistent, isolated Chromium browser (Chrome, Edge, Brave, Chromium) with extension control. Built on chrome-devtools-mcp.",
   "keywords": [
     "mcp",
@@ -46,6 +46,7 @@
     "build": "bun build src/index.ts --target=bun --outfile=dist/index.js",
     "smoke": "bun run scripts/smoke.ts",
     "smoke:crash": "bun run scripts/crash-recovery-smoke.ts",
+    "smoke:windows": "bun run scripts/windows-smoke.ts",
     "acceptance": "bun run scripts/acceptance.ts",
     "test": "bun test src",
     "typecheck": "tsc --noEmit"

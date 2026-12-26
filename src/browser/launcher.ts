@@ -4,6 +4,7 @@ import { mkdir } from "node:fs/promises";
 import { dirname, join, resolve } from "node:path";
 import { log } from "../logging.ts";
 import { CdpClient } from "./cdp.ts";
+import { spawnOnHiddenDesktop } from "./desktop.ts";
 
 export interface LaunchOptions {
   executable: string;
@@ -13,6 +14,9 @@ export interface LaunchOptions {
   /** Unpacked extensions to load. Passed as one comma-separated --load-extension value. */
   extensionPaths: string[];
   headless?: boolean;
+  /** Run a full browser where the user cannot see it (Windows only). */
+  hidden?: boolean;
+  muteAudio?: boolean;
   extraArgs?: string[];
   timeoutMs?: number;
   /** Adds --disable-sync, and on Edge blocks implicit sign-in to the OS account. */
@@ -42,6 +46,7 @@ export function buildArgs(options: LaunchOptions): string[] {
     args.push(`--load-extension=${options.extensionPaths.join(",")}`);
   }
   if (options.headless) args.push("--headless=new");
+  if (options.muteAudio) args.push("--mute-audio");
 
   // Chromium honours only the last --disable-features, so user features are merged in.
   const features: string[] = [];
@@ -75,6 +80,19 @@ async function probeEndpoint(port: number): Promise<VersionInfo | null> {
   }
 }
 
+/** Detached, so the browser outlives this process. Argument array, never a joined shell string. */
+function spawnDetached(options: LaunchOptions, logPath: string): number {
+  const logFd = openSync(logPath, "a");
+  const proc = spawn(options.executable, buildArgs(options), {
+    detached: true,
+    stdio: ["ignore", logFd, logFd],
+    windowsHide: false,
+  });
+  proc.unref();
+  if (proc.pid === undefined) throw new Error(`Failed to spawn ${options.executable}: no pid returned.`);
+  return proc.pid;
+}
+
 export async function launchBrowser(options: LaunchOptions): Promise<BrowserProcess> {
   if (await probeEndpoint(options.remoteDebuggingPort)) {
     throw new Error(
@@ -85,18 +103,13 @@ export async function launchBrowser(options: LaunchOptions): Promise<BrowserProc
 
   await mkdir(options.logDir, { recursive: true });
   const logPath = join(options.logDir, `browser-${options.remoteDebuggingPort}.log`);
-  const logFd = openSync(logPath, "a");
-
-  // detached + unref, otherwise the browser dies with this process and cannot be
-  // inspected manually afterwards. Argument array, never a joined shell string.
-  const proc = spawn(options.executable, buildArgs(options), {
-    detached: true,
-    stdio: ["ignore", logFd, logFd],
-    windowsHide: false,
-  });
-  proc.unref();
-  const pid = proc.pid;
-  if (pid === undefined) throw new Error(`Failed to spawn ${options.executable}: no pid returned.`);
+  const pid = options.hidden
+    ? spawnOnHiddenDesktop(options.executable, [
+        "--enable-logging",
+        `--log-file=${logPath}`,
+        ...buildArgs(options),
+      ])
+    : spawnDetached(options, logPath);
 
   const timeoutMs = options.timeoutMs ?? 30_000;
   const deadline = Date.now() + timeoutMs;

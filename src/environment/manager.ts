@@ -14,9 +14,11 @@ import {
   stopBrowser,
   type BrowserProcess,
 } from "../browser/launcher.ts";
+import { canHideWindows } from "../browser/desktop.ts";
 import { PageInput } from "../browser/input.ts";
 import {
   environmentsDir,
+  loginsDir,
   logsDir,
   templateDir,
   type ProxyConfig,
@@ -31,6 +33,7 @@ import {
   unpackedSourceExtensions,
   validateExtensionDirectory,
 } from "../profile/extensions.ts";
+import { applyLogins, normalizeDomains, saveLogins } from "../profile/logins.ts";
 import {
   acquireProfileLock,
   cloneEnvironment,
@@ -43,6 +46,8 @@ export type EnvironmentState = "stopped" | "starting" | "running" | "failed";
 
 export type ExtensionControlState = "available" | "unavailable" | "not-running";
 
+export type WindowState = "headless" | "hidden" | "visible";
+
 export interface EnvironmentView
   extends Omit<
     EnvironmentRecord,
@@ -52,6 +57,7 @@ export interface EnvironmentView
     | "browserPid"
     | "templateUnpackedPaths"
     | "disabledExtensionIds"
+    | "visible"
   > {
   state: EnvironmentState;
   ownedByCaller: boolean;
@@ -59,6 +65,7 @@ export interface EnvironmentView
   ownerId: string | null;
   devExtensionPaths: string[];
   extensionControl: ExtensionControlState;
+  window: WindowState;
   extensionControlError?: string;
   lastError?: string;
 }
@@ -72,6 +79,13 @@ export interface ListedExtension extends ManagedExtension {
   lockedReason?: string;
 }
 
+export interface CreateOptions {
+  fresh?: boolean;
+  devExtensionPaths?: string[];
+  headless?: boolean;
+  visible?: boolean;
+}
+
 interface RunningParts {
   browser: BrowserProcess;
   backend: BackendAdapter;
@@ -79,6 +93,11 @@ interface RunningParts {
   control: ExtensionControl | null;
   input: PageInput;
   releaseLock: () => Promise<void>;
+}
+
+export function windowState(record: Pick<EnvironmentRecord, "headless" | "visible">): WindowState {
+  if (record.headless) return "headless";
+  return record.visible || !canHideWindows ? "visible" : "hidden";
 }
 
 function withHint(result: ManagementResult): ManagementResult {
@@ -215,6 +234,7 @@ export class EnvironmentManager {
       templateUnpackedPaths: _templateUnpackedPaths,
       disabledExtensionIds: _disabledExtensionIds,
       browserPid: _browserPid,
+      visible: _visible,
       ...record
     } = environment.record;
     const self = sessionId !== null && ownerSessionId === sessionId;
@@ -224,6 +244,7 @@ export class EnvironmentManager {
       ownedByCaller: self,
       owner: self ? "self" : ownerSessionId ? "other" : null,
       ownerId: ownerSessionId,
+      window: windowState(environment.record),
       extensionControl: !environment.running
         ? "not-running"
         : environment.running.control
@@ -266,7 +287,7 @@ export class EnvironmentManager {
   async #createFor(
     sessionId: string,
     requestedId?: string,
-    options: { fresh?: boolean; devExtensionPaths?: string[]; headless?: boolean } = {},
+    options: CreateOptions = {},
   ): Promise<Environment> {
     const id = requestedId ?? `env-${Date.now().toString(36)}-${randomUUID().slice(0, 8)}`;
     if (!/^[a-zA-Z0-9][a-zA-Z0-9._-]{0,63}$/.test(id)) {
@@ -289,7 +310,8 @@ export class EnvironmentManager {
       extensionPaths: [],
       profileMode: options.fresh ? "fresh" : "template",
       devExtensionPaths: options.devExtensionPaths ?? [],
-      headless: options.headless ?? this.config.browser.headless,
+      headless: options.visible ? false : (options.headless ?? this.config.browser.headless),
+      visible: options.visible ?? false,
     };
 
     const environment = new Environment(record);
@@ -302,12 +324,13 @@ export class EnvironmentManager {
   async createNamed(
     sessionId: string,
     name?: string,
-    options: { fresh?: boolean; devExtensionPaths?: string[]; headless?: boolean } = {},
+    options: CreateOptions = {},
   ): Promise<Environment> {
     return await this.#createFor(sessionId, name, options);
   }
 
-  async select(sessionId: string, id: string): Promise<Environment> {
+  /** `visible` shows the browser to the user or hides it; omitted, it stays as it is. */
+  async select(sessionId: string, id: string, visible?: boolean): Promise<Environment> {
     const environment = this.#environments.get(id);
     if (!environment) throw new Error(`Unknown environment "${id}".`);
     const owner = environment.record.ownerSessionId;
@@ -321,7 +344,54 @@ export class EnvironmentManager {
       this.#bindings.delete(owner);
     }
     await this.#bind(sessionId, environment);
-    return await this.#ensureRunning(environment);
+    if (visible === undefined) return await this.#ensureRunning(environment);
+    return await this.#setVisible(environment, visible);
+  }
+
+  /** A process cannot change desktops, so showing or hiding restarts it with the same pages. */
+  async #setVisible(environment: Environment, visible: boolean): Promise<Environment> {
+    const { record } = environment;
+    let urls: string[] = [];
+    const wanted = { headless: visible ? false : record.headless, visible };
+    if (windowState(record) !== windowState(wanted)) {
+      if (environment.activeCalls > 0 || environment.state === "starting") {
+        throw new Error(`Environment "${environment.id}" is busy; try again once it is idle.`);
+      }
+      urls = await this.#openUrls(environment);
+      if (environment.running) await this.#shutdown(environment);
+      else await this.#stopOrphan(environment);
+    }
+    Object.assign(record, wanted);
+    await this.registry.upsert(record);
+    await this.#ensureRunning(environment);
+
+    // Edge restores the last session by itself, so only the missing pages are opened.
+    const restored = new Set(await this.#openUrls(environment));
+    for (const url of new Set(urls)) {
+      if (restored.has(url)) continue;
+      await environment.running?.cdp.send("Target.createTarget", { url, background: true });
+    }
+    return environment;
+  }
+
+  async #openUrls(environment: Environment): Promise<string[]> {
+    const targets = (await environment.running?.cdp.getTargets().catch(() => [])) ?? [];
+    return targets
+      .filter((target) => target.type === "page" && /^(https?|file):/.test(target.url))
+      .map((target) => target.url);
+  }
+
+  /** Stops the environment first: a running browser locks its cookies and writes them late. */
+  async saveLogins(id: string, sessionId: string, domains: string[]): Promise<Record<string, number>> {
+    normalizeDomains(domains);
+    await this.stop(id, sessionId);
+    const { profileDir } = this.#environments.get(id)!.record;
+    const releaseLock = await acquireProfileLock(profileDir);
+    try {
+      return await saveLogins(profileDir, loginsDir(this.config), domains);
+    } finally {
+      await releaseLock();
+    }
   }
 
   async #bind(sessionId: string, environment: Environment): Promise<void> {
@@ -457,6 +527,7 @@ export class EnvironmentManager {
       await stopBrowser(parts.browser);
     } finally {
       await parts.releaseLock();
+      environment.record.visible = false;
       environment.record.browserPid = undefined;
       environment.record.browserVersion = undefined;
       environment.record.port = 0;
@@ -467,7 +538,7 @@ export class EnvironmentManager {
   }
 
   #ensureRunning(environment: Environment): Promise<Environment> {
-    if (environment.running) {
+    if (environment.running && !environment.running.cdp.isClosed) {
       environment.record.lastUsedAt = new Date().toISOString();
       return Promise.resolve(environment);
     }
@@ -480,6 +551,8 @@ export class EnvironmentManager {
   }
 
   async #start(environment: Environment): Promise<Environment> {
+    // The user closed the window or the browser crashed; clean up before starting again.
+    if (environment.running) await this.#shutdown(environment);
     environment.state = "starting";
     try {
       const active = [...this.#environments.values()].filter(
@@ -498,6 +571,8 @@ export class EnvironmentManager {
           await createFreshProfile(environment.record.profileDir);
         } else {
           await cloneEnvironment(await this.#ensureTemplate(), environment.record.profileDir);
+          const domains = await applyLogins(loginsDir(this.config), environment.record.profileDir);
+          if (domains.length > 0) log.info(`Applied saved logins to ${environment.id}: ${domains.join(", ")}`);
           environment.record.templateUnpackedPaths = (
             await unpackedSourceExtensions(environment.record.profileDir)
           ).map((extension) => extension.path);
@@ -535,6 +610,8 @@ export class EnvironmentManager {
           remoteDebuggingPort: port,
           logDir: logsDir(this.config),
           headless: environment.record.headless,
+          hidden: windowState(environment.record) === "hidden",
+          muteAudio: windowState(environment.record) !== "visible",
           extraArgs: this.config.browser.extraArgs,
           disableSync: !this.config.browser.allowSync,
           kind: detected.kind,
@@ -842,6 +919,13 @@ export class EnvironmentManager {
       }
       return withHint(await control.reload(extensionId));
     });
+  }
+
+  /** Whether the caller's browser runs without the user seeing it. */
+  isOutOfSight(route: Route): boolean {
+    const id = route.environmentId ?? this.#bindings.get(route.sessionId);
+    const environment = id === undefined ? undefined : this.#environments.get(id);
+    return environment !== undefined && windowState(environment.record) !== "visible";
   }
 
   get(id: string): Environment | undefined {

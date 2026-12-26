@@ -19,7 +19,9 @@ type Args = Record<string, unknown>;
 
 export const SERVER_INSTRUCTIONS = `Persistent, isolated Chromium browser environments plus chrome-devtools tools.
 Identity: calls route by the session ID in _meta. If a call fails with "No caller identity", pass callerId: "<your session ID>" on every call (same value each time), or environmentId to address an environment directly.
-Environment: cdp_environment_create({name, headless?, fresh?, devExtensionPaths?}), cdp_environment_list(), cdp_environment_select({environmentId}), cdp_environment_stop({environmentId?}), cdp_environment_release().
+Environment: cdp_environment_create({name, headless?, visible?, fresh?, devExtensionPaths?}), cdp_environment_list(), cdp_environment_select({environmentId, visible?}), cdp_environment_stop({environmentId?}), cdp_environment_release().
+Visibility: the user does not see the browser. Pass visible: true only when they ask to see it or must sign in, and visible: false afterwards; switching restarts the browser and reopens its pages. Use headless: false (still unseen on Windows) for sites that reject headless browsers.
+Logins: cdp_login_save({domains}) reuses the bound environment's sign-ins in every environment created later.
 Extensions: cdp_extension_list() (check controllable), cdp_extension_set_enabled({extensionId, enabled}), cdp_extension_reload({extensionId}), install_extension({path}).
 Pages: list_pages(), select_page({pageId, bringToFront?}), new_page({url, bringToFront?}), navigate_page({pageId, url, timeout?, bringToFront?}), resize_page({pageId, width, height, bringToFront?}), take_snapshot({pageId}), take_screenshot({pageId}).
 Input: click/hover({pageId, uid | selector | x+y, bringToFront?}), fill_form({pageId, elements}), press_key({pageId, key}).
@@ -73,6 +75,14 @@ function withAccessHint(result: CallToolResult, name: string): CallToolResult {
       },
     ],
   };
+}
+
+/** Otherwise an agent that fronts a page believes the user is now looking at it. */
+function withUnseenNote(result: CallToolResult): CallToolResult {
+  const note =
+    "The page is in front, but the user cannot see this browser. If they asked to see it, call " +
+    "cdp_environment_select with visible: true.";
+  return { ...result, content: [...result.content, { type: "text", text: note }] };
 }
 
 export class ProxyServer {
@@ -135,12 +145,12 @@ export class ProxyServer {
         }
 
         delete args.environmentId;
+        const wantsFront = args.bringToFront === true;
         const route = await this.#route(identity, explicitEnvironment);
-        if (this.#pageTools.handles(name)) {
-          return await this.#pageTools.call(route, name, args, extra.signal);
-        }
-        const result = await this.manager.callBackend(route, name, args, { signal: extra.signal });
-        return withAccessHint(result, name);
+        const result = this.#pageTools.handles(name)
+          ? await this.#pageTools.call(route, name, args, extra.signal)
+          : withAccessHint(await this.manager.callBackend(route, name, args, { signal: extra.signal }), name);
+        return wantsFront && this.manager.isOutOfSight(route) ? withUnseenNote(result) : result;
       } catch (error) {
         log.warn(`${name} failed for ${identity?.id ?? "unknown caller"}: ${errorMessage(error)}`);
         return text(errorMessage(error), true);
@@ -167,16 +177,18 @@ export class ProxyServer {
       case "cdp_environment_create": {
         const fresh = args.fresh === undefined ? false : booleanArg(args, "fresh");
         const headless = args.headless === undefined ? undefined : booleanArg(args, "headless");
+        const visible = args.visible === undefined ? undefined : booleanArg(args, "visible");
         const environment = await this.manager.createNamed(
           sessionId,
           stringArg(args, "name", false),
-          { fresh, headless, devExtensionPaths: stringArrayArg(args, "devExtensionPaths") },
+          { fresh, headless, visible, devExtensionPaths: stringArrayArg(args, "devExtensionPaths") },
         );
         const view = this.manager.view(environment, sessionId);
         return text({
           id: environment.id,
           state: environment.state,
           port: environment.record.port,
+          window: view.window,
           extensionControl: view.extensionControl,
           ...(view.extensionControlError ? { extensionControlError: view.extensionControlError } : {}),
           ...(identity.source === "name"
@@ -185,8 +197,10 @@ export class ProxyServer {
         });
       }
       case "cdp_environment_select": {
-        const environment = await this.manager.select(sessionId, stringArg(args, "environmentId")!);
-        return text({ id: environment.id, state: environment.state, port: environment.record.port });
+        const visible = args.visible === undefined ? undefined : booleanArg(args, "visible");
+        const environment = await this.manager.select(sessionId, stringArg(args, "environmentId")!, visible);
+        const { window } = this.manager.view(environment, sessionId);
+        return text({ id: environment.id, state: environment.state, port: environment.record.port, window });
       }
       case "cdp_environment_stop": {
         const id = explicitEnvironment ?? this.manager.boundEnvironmentId(sessionId);
@@ -197,6 +211,12 @@ export class ProxyServer {
         }
         await this.manager.stop(id, sessionId, { explicit: explicitEnvironment !== undefined });
         return text({ id, state: "stopped", profilePreserved: true });
+      }
+      case "cdp_login_save": {
+        const id = this.manager.boundEnvironmentId(sessionId);
+        if (!id) throw new Error("No environment is bound to this caller; select the signed-in one first.");
+        const savedCookies = await this.manager.saveLogins(id, sessionId, stringArrayArg(args, "domains"));
+        return text({ id, state: "stopped", savedCookies, appliesTo: "environments created from now on" });
       }
       case "cdp_environment_release": {
         const id = await this.manager.release(sessionId);

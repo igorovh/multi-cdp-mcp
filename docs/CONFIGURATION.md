@@ -39,7 +39,9 @@ keys, wrong types or invalid JSON stop the server with an error naming the field
   `/Applications` and `~/Applications`. Google Chrome is last because Chrome 137+ ignores
   `--load-extension`: extension control and dev builds need another browser.
 - `headless`: default for new environments. Agents override it with
-  `cdp_environment_create({ headless: false })`; the choice is stored with the profile.
+  `cdp_environment_create({ headless: false })`; the choice is stored with the profile. On
+  Windows such a full browser still stays out of sight unless the agent passes
+  `visible: true`; on macOS and Linux it opens a normal window. Unseen browsers are muted.
 - `allowSync`: `false` (default) adds `--disable-sync`, and on Edge disables
   `msImplicitSignin`. Without it, Edge signs every fresh profile in to the Windows account
   and turns sync on, so the agent's profile would receive your passwords and history.
@@ -73,15 +75,29 @@ The old top-level `braveExecutable` key was removed. Use `browser.executable`.
 future environments; existing profiles are never overwritten. `maxTemplateSizeGb` guards
 against copying a huge profile by accident. Caches, crash dumps and lock files are skipped.
 
-Cloned logins do not always survive: many sites bind sessions to the original profile,
-and Chrome on Windows encrypts cookies per installation. Sign in once inside the
-environment; the profile keeps it.
+Cloned logins do not always survive: the source browser locks its cookies while it runs,
+many sites bind sessions to the original profile, and Chromium on Windows encrypts cookies
+per installation. Use saved logins instead.
 
 `cdp_environment_create({ fresh: true })` creates a one-off empty profile in any mode.
 
+### Saved logins
+
+Sign in to a site in any environment that is not `fresh`, then have the agent call
+`cdp_login_save({ domains: ["example.com"] })`. It stops that environment and copies the
+cookies of those domains and their subdomains to `<dataRoot>/logins`. Every environment
+created later starts with them.
+
+- Saving a site again replaces only that site. Do it when its session expires.
+- Existing environments keep their own cookies.
+- Saved logins replace all cookies copied from the template.
+- Only cookies are saved. Sites that keep the session in local storage need a login in each
+  environment.
+- Delete `<dataRoot>/logins` to forget everything.
+
 ## Data directory
 
-`dataRoot` holds `envs/<id>` (profiles), `templates/`, `logs/`, `artifacts/` and
+`dataRoot` holds `envs/<id>` (profiles), `templates/`, `logins/`, `logs/`, `artifacts/` and
 `environments.json`.
 
 | OS | Default `dataRoot` |

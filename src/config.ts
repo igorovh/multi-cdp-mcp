@@ -211,6 +211,10 @@ export function templateDir(config: ProxyConfig): string {
   return join(config.dataRoot, "templates", "default");
 }
 
+export function loginsDir(config: ProxyConfig): string {
+  return join(config.dataRoot, "logins");
+}
+
 export function environmentsDir(config: ProxyConfig): string {
   return join(config.dataRoot, "envs");
 }
