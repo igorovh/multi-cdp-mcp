@@ -6,7 +6,7 @@
 opencode mcp list
 ```
 
-Run the configured command by hand (for example `bunx github:igorovh/multi-cdp-mcp#v0.3.0`). Stderr
+Run the configured command by hand (for example `bunx github:igorovh/multi-cdp-mcp#v0.4.0`). Stderr
 shows the reason: an invalid `config.json` names the bad field, and `braveExecutable`
 must be renamed to `browser.executable`. Restart OpenCode after changing MCP configuration.
 
@@ -32,8 +32,20 @@ or pass `environmentId` to `cdp_environment_stop`. Deleting requires a takeover 
 ## Template copy fails or cloned logins are missing
 
 Close the source browser completely before the first copy or before setting
-`refreshTemplate: true`. Many sites and Chrome's cookie encryption bind sessions to the
-original profile: sign in once inside the environment; stop and resume keep it.
+`refreshTemplate: true`; while it runs, its cookie file is locked and gets skipped. Many
+sites and Chromium's cookie encryption also bind sessions to the original profile. Sign in
+once inside an environment and save that login for all new ones:
+[`Saved logins`](./CONFIGURATION.md#saved-logins).
+
+## Every new environment is signed out again
+
+The site is not in the saved logins, or its session expired. Sign in once and call
+`cdp_login_save` for its domain. `fresh: true` environments always start signed out.
+
+## I want to see the browser
+
+Ask the agent to show it; it calls `cdp_environment_select` with `visible: true`. The browser
+restarts with the same pages, because Windows cannot move a process between desktops.
 
 ## Extension control is unavailable
 
@@ -66,9 +78,10 @@ The backend only reads inside its roots: the OS temp directory, `devExtensionPat
 
 ## The browser window jumps to the front
 
-Tools leave the window alone by default. `new_page` opens tabs in the background, and
-`resize_page` refuses to restore a minimized window. Pass `bringToFront: true` when the
-agent should show you the page.
+On Windows only an environment with `"window": "visible"` in `cdp_environment_list` can do
+that; ask the agent to hide it. On macOS and Linux a full browser always has a normal window.
+Tools leave that window alone by default: `new_page` opens tabs in the background, and
+`resize_page` refuses to restore a minimized window.
 
 ## Timeouts and background tabs
 

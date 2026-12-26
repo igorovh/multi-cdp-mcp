@@ -16,11 +16,12 @@ Call as `tools["multi-cdp"].<name>(args)` inside `execute`. Do not search the ca
 
 | Tool | Args |
 | --- | --- |
-| `cdp_environment_create` | `{ name?, headless?, fresh?, devExtensionPaths? }` |
-| `cdp_environment_list` | `{}` (shows state, owner, `extensionControl`) |
-| `cdp_environment_select` | `{ environmentId }` |
+| `cdp_environment_create` | `{ name?, headless?, visible?, fresh?, devExtensionPaths? }` |
+| `cdp_environment_list` | `{}` (shows state, owner, `window`, `extensionControl`) |
+| `cdp_environment_select` | `{ environmentId, visible? }` |
 | `cdp_environment_stop` | `{ environmentId? }` |
 | `cdp_environment_release` | `{}` |
+| `cdp_login_save` | `{ domains }` (stops the environment) |
 | `cdp_extension_list` | `{}` (check `controllable` before toggling) |
 | `cdp_extension_set_enabled` | `{ extensionId, enabled }` |
 | `cdp_extension_reload` | `{ extensionId }` |
@@ -41,13 +42,38 @@ or call `cdp_environment_create` yourself:
 | Task | Do this |
 | --- | --- |
 | Reading pages, screenshots, DOM, console, network, performance | Just call `list_pages`; the default headless environment is created for you |
-| Login, CAPTCHA, extension popups, toolbar actions, anything the user must see or do | `cdp_environment_create({ headless: false })` |
+| A site that rejects headless browsers, extension testing, video, fullscreen | `cdp_environment_create({ headless: false })`: a full browser, still unseen on Windows |
+| The user asked to see the browser, or must sign in or click something | Add `visible: true` |
 | Work the user will come back to later | Add a stable `name`, for example `{ name: "shop-checkout" }` |
 | A clean browser with no cookies or extensions from the template | Add `fresh: true` |
 | Testing an extension build from this project or worktree | Add `devExtensionPaths: ["<absolute path to the unpacked build>"]` |
 
-When the user has to sign in, open a visible environment, navigate to the login page and
-ask them to sign in. The profile keeps that login across stop and resume.
+## Showing the browser
+
+The user does not see the browser and is not disturbed by it. Keep it that way: pass
+`visible: true` only when they ask to see it or must do something in it, even if project
+instructions call for a "visible window" with `headless: false`.
+
+- `cdp_environment_select({ environmentId, visible: true })` shows an environment. It
+  restarts the browser and reopens its pages, so call `list_pages` again. Unsaved page
+  state is lost.
+- Pass `visible: false` as soon as the user is done. Stopping also hides it.
+- `bringToFront` only switches tabs while the browser is unseen; it shows the user nothing.
+
+## Signing in
+
+New environments start with the saved logins, so check whether the site is already signed
+in before asking the user for anything.
+
+1. Not signed in: show the environment, open the login page and ask the user to sign in.
+   Some login pages reject a tab that tools are attached to. Then stop the environment, show
+   it again, make no page calls and ask the user to open the login page in a new tab.
+2. When they finish, confirm on the page that they are signed in.
+3. Call `cdp_login_save({ domains: ["example.com"] })`. Every environment created later
+   starts signed in, so nobody has to repeat it. It stops this browser; the next call resumes
+   it, unseen.
+
+Saved logins act on the user's real accounts. Use `fresh: true` when a task must not.
 
 ## Working with pages
 
@@ -57,9 +83,9 @@ ask them to sign in. The profile keeps that login across stop and resume.
    `hover({ pageId, selector })`, then `click({ pageId, selector })`; the pointer stays
    where `hover` left it.
 4. No tool brings the browser window to the front by default, so the user can keep working.
-   Pass `bringToFront: true` only to show the user something, or for timing-sensitive
-   `evaluate_script`, `click` or `hover` calls (background tabs throttle timers and
-   `requestAnimationFrame`).
+   Pass `bringToFront: true` for timing-sensitive `evaluate_script`, `click` or `hover` calls
+   (background tabs throttle timers and `requestAnimationFrame`), or to pick the page the
+   user sees in a visible browser.
 5. Keep in-page waits under about 15 s. For longer scripts pass `timeout` (ms, max 170000)
    to `evaluate_script`.
 6. A navigation timeout usually means the load event was slow, not that the page failed.

@@ -20,7 +20,14 @@ export const managementTools: Tool[] = [
       properties: {
         name: stringProperty("Stable environment ID; generated when omitted."),
         fresh: { type: "boolean", description: "Empty profile instead of the template." },
-        headless: { type: "boolean", description: "false opens a visible window." },
+        headless: {
+          type: "boolean",
+          description: "false runs a full browser, for sites that reject headless ones. Still unseen on Windows.",
+        },
+        visible: {
+          type: "boolean",
+          description: "true shows the browser. Only when the user asks to see it or must sign in.",
+        },
         devExtensionPaths: {
           type: "array",
           items: { type: "string" },
@@ -39,7 +46,13 @@ export const managementTools: Tool[] = [
     description: "Bind an existing environment (resumes it; takes it over when idle).",
     inputSchema: {
       type: "object",
-      properties: { environmentId: stringProperty("Environment ID.") },
+      properties: {
+        environmentId: stringProperty("Environment ID."),
+        visible: {
+          type: "boolean",
+          description: "true shows the browser to the user, false hides it. Restarts it and reopens its pages.",
+        },
+      },
       required: ["environmentId"],
     },
   },
@@ -80,6 +93,23 @@ export const managementTools: Tool[] = [
         force: { type: "boolean", description: "Stop running environments first." },
       },
       required: ["confirm"],
+    },
+  },
+  {
+    name: "cdp_login_save",
+    description:
+      "Stop the bound environment and reuse its sign-ins in every environment created later. " +
+      "Confirm first that the user is signed in.",
+    inputSchema: {
+      type: "object",
+      properties: {
+        domains: {
+          type: "array",
+          items: { type: "string" },
+          description: 'Sites to save, for example ["example.com"]. Other saved sites are kept.',
+        },
+      },
+      required: ["domains"],
     },
   },
   {

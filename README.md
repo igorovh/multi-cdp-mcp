@@ -29,8 +29,11 @@ OpenCode conversation C ─┘                 └─ environment C ─ browser 
   the binary you configure.
 - **Extension control.** List, enable, disable and reload any extension. Load unpacked
   builds per environment (`devExtensionPaths`), handy for testing worktree builds side by side.
-- **Headless or visible.** Headless by default; pass `headless: false` when a human has to
-  log in or watch.
+- **Out of your way.** Agents work in browsers you never see. On Windows even a full,
+  non-headless browser runs on its own desktop, so its windows, popups and fullscreen pages
+  cannot appear on yours or take focus. Ask to see it and the agent passes `visible: true`.
+- **Sign in once.** `cdp_login_save` keeps the logins of chosen sites, and every new
+  environment starts signed in to them.
 - **Agent-friendly page tools.** `evaluate_script` gets an in-page `timeout`; `click` and
   `hover` accept a CSS `selector` or `x`/`y`; no tool steals window focus unless
   you pass `bringToFront: true`.
@@ -60,7 +63,7 @@ Add the server to your OpenCode config (`~/.config/opencode/opencode.jsonc`, or
     "servers": {
       "multi-cdp": {
         "type": "local",
-        "command": ["bunx", "github:igorovh/multi-cdp-mcp#v0.3.0"],
+        "command": ["bunx", "github:igorovh/multi-cdp-mcp#v0.4.0"],
         "codemode": true,
         "timeout": { "startup": 60000, "catalog": 30000, "execution": 600000 }
       }
@@ -69,7 +72,7 @@ Add the server to your OpenCode config (`~/.config/opencode/opencode.jsonc`, or
 }
 ```
 
-`#v0.3.0` pins a release. Change it to a newer tag to upgrade; without a tag, `bunx` may keep
+`#v0.4.0` pins a release. Change it to a newer tag to upgrade; without a tag, `bunx` may keep
 using whatever version it cached first.
 
 Restart OpenCode and check that it connects:
@@ -81,13 +84,13 @@ opencode mcp list
 Then install the agent skill, so agents know how to use the tools well:
 
 ```sh
-bunx github:igorovh/multi-cdp-mcp#v0.3.0 install-skill
+bunx github:igorovh/multi-cdp-mcp#v0.4.0 install-skill
 ```
 
 It copies [`multi-cdp-browser`](./.opencode/skills/multi-cdp-browser/SKILL.md) to
 `~/.config/opencode/skills/`.
 
-Other MCP clients work the same way: run `bunx github:igorovh/multi-cdp-mcp#v0.3.0` as a stdio server.
+Other MCP clients work the same way: run `bunx github:igorovh/multi-cdp-mcp#v0.4.0` as a stdio server.
 
 <details>
 <summary>Install from a local clone instead</summary>
@@ -145,13 +148,14 @@ All `chrome-devtools-mcp` tools keep their names and results. The server adds:
 
 | Tool | Purpose |
 | --- | --- |
-| `cdp_environment_create` | Create and bind an environment (`name`, `headless`, `fresh`, `devExtensionPaths`) |
+| `cdp_environment_create` | Create and bind an environment (`name`, `headless`, `visible`, `fresh`, `devExtensionPaths`) |
 | `cdp_environment_list` | List environments with state, owner and extension-control status |
-| `cdp_environment_select` | Resume an environment, or take over an idle one |
+| `cdp_environment_select` | Resume an environment, or take over an idle one; `visible` shows or hides it |
 | `cdp_environment_stop` | Close the browser, keep the profile |
 | `cdp_environment_release` | Unbind without stopping |
 | `cdp_environment_delete` | Delete one environment and its profile |
 | `cdp_environment_delete_all` | Delete everything (requires an exact confirmation string) |
+| `cdp_login_save` | Reuse the sign-ins of chosen `domains` in every environment created later |
 | `cdp_extension_list` | Extensions with enabled state, source and `controllable` |
 | `cdp_extension_set_enabled` | Enable or disable an extension |
 | `cdp_extension_reload` | Reload an extension |
@@ -181,6 +185,9 @@ This is a local developer tool. Keep in mind:
   conversations, it does not authenticate them.
 - In `clone` mode, `dataRoot` holds copies of your cookies and sessions. On macOS and
   Linux the server creates profile directories with mode `0700`.
+- `<dataRoot>/logins` holds the cookies saved with `cdp_login_save`. Every new environment
+  except `fresh: true` ones gets them, so agents there act on your real accounts. Delete the
+  directory to forget them.
 - Agents can add directories to `devExtensionPaths`; those become readable by
   `install_extension` for that environment.
 - Browser sync is disabled unless `browser.allowSync` is `true`. Without this, Edge signs a
@@ -195,6 +202,7 @@ bun run typecheck     # strict TypeScript
 bun run smoke         # two conversations end to end (launches real browsers)
 bun run smoke:crash   # kill the server, reconnect to the surviving browser
 bun run acceptance    # three concurrent conversations
+bun run smoke:windows # Windows: unseen browsers and saved logins (shows a browser for a few seconds)
 ```
 
 The end-to-end scripts use `"auto"` browser detection and fresh profiles. Set
