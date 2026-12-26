@@ -6,7 +6,7 @@
 opencode mcp list
 ```
 
-Run the configured command by hand (for example `bunx github:igorovh/multi-cdp-mcp#v0.4.0`). Stderr
+Run the configured command by hand (for example `bunx github:igorovh/multi-cdp-mcp#v0.4.1`). Stderr
 shows the reason: an invalid `config.json` names the bad field, and `braveExecutable`
 must be renamed to `browser.executable`. Restart OpenCode after changing MCP configuration.
 
@@ -62,7 +62,7 @@ restarts with the same pages, because Windows cannot move a process between desk
 
 The server enables developer mode before every launch and re-enables extensions it loaded.
 Extensions you disabled with `cdp_extension_set_enabled` stay disabled; enable them again
-explicitly. Keep `extensions.materializeProfileExtensions: true` for cloned profiles, and
+with the same tool, because a change made by hand in the browser is undone at the next start. Keep `extensions.materializeProfileExtensions: true` for cloned profiles, and
 do not delete `Default/Extensions` inside a profile.
 
 ## "cannot be modified by user"

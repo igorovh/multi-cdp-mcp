@@ -47,8 +47,10 @@ directory, port, flags and lifetime, and is the only way to pass `--load-extensi
 - Google Chrome 137+ ignores `--load-extension` ("not allowed in Google Chrome"). Chromium,
   Brave and Edge accept it.
 - Chromium 134+ disables command-line extensions on restart while developer mode is off;
-  Edge does so after some restarts even when it was on. Hence the developer-mode
-  preference and the `developerPrivate` repair.
+  Edge does so once its remotely controlled feature `msTieUnpackedExtensionsToDevMode` is
+  on, usually some restarts after a profile was created. Edge ignores a developer-mode value
+  written from outside, and turning the mode on enables every unpacked extension, including
+  those disabled on purpose. Hence the `developerPrivate` step and the comparison after launch.
 - With a fixed `--remote-debugging-port`, Chrome and Edge do not write `DevToolsActivePort`.
   Reconnection therefore reads the profile path from `chrome://version` instead.
 

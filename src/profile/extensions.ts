@@ -211,6 +211,19 @@ export async function enableDeveloperMode(profileRoot: string): Promise<void> {
   await writeFile(path, JSON.stringify(preferences), "utf8");
 }
 
+/** Whether the browser itself saved developer mode; Edge ignores the value written above. */
+export async function developerModeSaved(profileRoot: string): Promise<boolean> {
+  try {
+    const path = join(profileRoot, "Default", "Secure Preferences");
+    const preferences = JSON.parse(await readFile(path, "utf8")) as {
+      extensions?: { ui?: { developer_mode?: unknown } };
+    };
+    return preferences.extensions?.ui?.developer_mode === true;
+  } catch {
+    return false;
+  }
+}
+
 /** Order-preserving de-duplication; Windows and macOS paths compare case-insensitively. */
 export function dedupePaths(paths: string[], platform = process.platform): string[] {
   const seen = new Set<string>();

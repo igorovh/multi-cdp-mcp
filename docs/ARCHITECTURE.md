@@ -81,10 +81,11 @@ to its MV3 service worker and calls `chrome.management` through
 is dormant, the server opens `chrome-extension://<id>/control.html` once to wake it.
 
 Command-line extensions need developer mode, or Chromium disables them on restart. The
-server sets `extensions.ui.developer_mode` in the profile before each launch. When an
-expected extension still comes up disabled (seen on Edge), it enables developer mode
-through `chrome.developerPrivate` on the browser's extensions page and re-enables the
-extensions it loaded, except those the caller disabled on purpose.
+server sets `extensions.ui.developer_mode` in the profile before each launch. Edge ignores
+that value, so until the browser has saved developer mode itself, the server turns it on
+through `chrome.developerPrivate` on the browser's extensions page. After every launch it
+compares the extensions with the caller's choices and corrects both directions, because Edge
+enables all unpacked extensions when developer mode comes on.
 
 ## Deletion safety
 

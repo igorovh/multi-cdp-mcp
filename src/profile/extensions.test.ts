@@ -5,6 +5,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import {
   dedupePaths,
+  developerModeSaved,
   enableDeveloperMode,
   extensionIdFromKey,
   extensionIdFromPath,
@@ -123,5 +124,12 @@ describe("developer mode", () => {
     await enableDeveloperMode(root);
     const preferences = JSON.parse(await readFile(join(root, "Default", "Preferences"), "utf8"));
     expect(preferences).toEqual({ profile: { name: "x" }, extensions: { ui: { developer_mode: true } } });
+  });
+
+  test("counts as saved only when the browser stored it", async () => {
+    await enableDeveloperMode(root);
+    expect(await developerModeSaved(root)).toBe(false);
+    await writeJson(join(root, "Default", "Secure Preferences"), { extensions: { ui: { developer_mode: true } } });
+    expect(await developerModeSaved(root)).toBe(true);
   });
 });
