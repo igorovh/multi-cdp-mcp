@@ -129,8 +129,8 @@ created later starts with them.
   only for development.
 
 Before each launch the server turns on developer mode in the profile, so the browser does
-not disable command-line extensions on restart. If Edge still comes up with them disabled,
-the server re-enables them from `edge://extensions`. Extensions disabled on purpose with
+not disable command-line extensions on restart. On Edge this happens on `edge://extensions`
+in a background tab that closes right away. Extensions disabled on purpose with
 `cdp_extension_set_enabled` stay disabled.
 
 ## Paths readable by `install_extension`

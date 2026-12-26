@@ -76,6 +76,25 @@ try {
   await call("smoke-a", "cdp_extension_reload", { extensionId: fixture.id });
   console.error(`+ extension list/toggle/reload (${extensions.length} extensions)`);
 
+  const [running] = JSON.parse(resultText(await call("smoke-a", "cdp_environment_list"))) as Array<{
+    browserVersion?: string;
+  }>;
+  if (running?.browserVersion?.startsWith("Edg/")) {
+    await call("smoke-a", "cdp_extension_set_enabled", { extensionId: fixture.id, enabled: false });
+    const settings = resultText(await call("smoke-a", "new_page", { url: "edge://extensions" }));
+    await call("smoke-a", "evaluate_script", {
+      pageId: Number(/^([0-9]+):.*\[selected\]/m.exec(settings)?.[1]),
+      function: "() => chrome.developerPrivate.updateProfileConfiguration({ inDeveloperMode: false })",
+    });
+    await call("smoke-a", "cdp_environment_stop");
+    const resumed = JSON.parse(resultText(await call("smoke-a", "cdp_extension_list"))) as typeof extensions;
+    if (resumed.find((extension) => extension.id === fixture.id)?.enabled !== false) {
+      throw new Error("A disabled extension came back after a restart with developer mode off.");
+    }
+    await call("smoke-a", "cdp_extension_set_enabled", { extensionId: fixture.id, enabled: true });
+    console.error("+ a disabled extension stays disabled after a restart");
+  }
+
   const pagesB = await call("smoke-b", "list_pages");
   await call("smoke-b", "navigate_page", {
     pageId: pageId(resultText(pagesB)),

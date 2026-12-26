@@ -28,7 +28,12 @@ export async function prepareRun(
           ? { mode: "clone", sourceUserDataDir: cloneFrom, refreshTemplate: true }
           : { mode: "fresh" },
         extensions: { devExtensionPaths },
-        browser: { executable: process.env.MULTI_CDP_BROWSER ?? "auto", portRange },
+        browser: {
+          executable: process.env.MULTI_CDP_BROWSER ?? "auto",
+          portRange,
+          // Edge turns this on remotely in some profiles; other browsers ignore it.
+          extraArgs: ["--enable-features=msTieUnpackedExtensionsToDevMode"],
+        },
       },
       null,
       2,

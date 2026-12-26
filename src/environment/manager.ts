@@ -26,6 +26,7 @@ import {
 import { errorMessage, log } from "../logging.ts";
 import {
   dedupePaths,
+  developerModeSaved,
   enableDeveloperMode,
   extensionIdFromPath,
   manifestName,
@@ -593,6 +594,8 @@ export class EnvironmentManager {
         });
 
         const extensionPaths = browser ? [] : await this.#extensionPaths(environment, detected);
+        const repairable = extensionPaths.length > 0 && detected.kind !== "chrome";
+        const developerMode = !repairable || (await developerModeSaved(environment.record.profileDir));
         if (extensionPaths.length > 0) await enableDeveloperMode(environment.record.profileDir);
 
         const port = browser?.port ?? (await this.#allocatePort());
@@ -632,11 +635,12 @@ export class EnvironmentManager {
           ],
         });
 
+        if (!developerMode) await this.#repair(environment, detected, cdp);
         // Optional: without it, enable/disable is unavailable but everything else works.
         let control = await this.#attachControl(environment, cdp, 10_000);
-        const repairable = extensionPaths.length > 0 && detected.kind !== "chrome";
         if (repairable && (await this.#needsRepair(environment, control))) {
-          control = await this.#repair(environment, detected, cdp, control);
+          await this.#repair(environment, detected, cdp);
+          control ??= await this.#attachControl(environment, cdp, 5_000);
         }
 
         environment.running = { browser, backend, cdp, control, input: new PageInput(cdp), releaseLock };
@@ -751,30 +755,28 @@ export class EnvironmentManager {
   async #needsRepair(environment: Environment, control: ExtensionControl | null): Promise<boolean> {
     if (!control) return true;
     try {
-      const expected = this.#expectedEnabledIds(environment);
-      return (await control.list()).some((extension) => expected.has(extension.id) && !extension.enabled);
+      const enabled = this.#expectedEnabledIds(environment);
+      const disabled = new Set(environment.record.disabledExtensionIds ?? []);
+      return (await control.list()).some((extension) =>
+        (extension.enabled ? disabled : enabled).has(extension.id),
+      );
     } catch {
       return false;
     }
   }
 
-  /** Edge can come up with developer mode off and every unpacked extension disabled. */
-  async #repair(
-    environment: Environment,
-    detected: DetectedBrowser,
-    cdp: CdpClient,
-    control: ExtensionControl | null,
-  ): Promise<ExtensionControl | null> {
+  /** While developer mode is off, Edge can disable every extension loaded from the command line. */
+  async #repair(environment: Environment, detected: DetectedBrowser, cdp: CdpClient): Promise<void> {
     try {
       const scheme = detected.kind === "edge" ? "edge" : "chrome";
-      const ids = [...this.#expectedEnabledIds(environment)];
-      const enabled = await repairUnpackedExtensions(cdp, scheme, ids);
-      log.info(`Re-enabled ${enabled} unpacked extension(s) in ${environment.id}`);
+      const changed = await repairUnpackedExtensions(cdp, scheme, {
+        enabled: [...this.#expectedEnabledIds(environment)],
+        disabled: environment.record.disabledExtensionIds ?? [],
+      });
+      log.info(`Turned on developer mode in ${environment.id}; corrected ${changed} extension(s)`);
     } catch (error) {
       log.warn(`Could not repair extensions in ${environment.id}: ${errorMessage(error)}`);
-      return control;
     }
-    return control ?? (await this.#attachControl(environment, cdp, 5_000));
   }
 
   async #attachControl(

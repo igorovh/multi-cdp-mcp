@@ -23,13 +23,13 @@ export interface ManagementResult {
 const PROBE_TIMEOUT_MS = 3_000;
 
 /**
- * Turns developer mode on from the browser's extensions page and re-enables the given
- * unpacked extensions, which Edge disables after some restarts. Returns how many it enabled.
+ * Turns developer mode on from the browser's extensions page, then disables and enables the
+ * given extensions. Edge enables every unpacked extension when developer mode comes on.
  */
 export async function repairUnpackedExtensions(
   client: CdpClient,
   scheme: "chrome" | "edge",
-  extensionIds: string[],
+  wanted: { enabled: string[]; disabled: string[] },
 ): Promise<number> {
   const { targetId } = await client.send<{ targetId: string }>("Target.createTarget", {
     url: `${scheme}://extensions`,
@@ -48,15 +48,18 @@ export async function repairUnpackedExtensions(
     }
     return await client.evaluate<number>(
       sessionId,
-      `(async (ids) => {
+      `(async (wanted) => {
   await chrome.developerPrivate.updateProfileConfiguration({ inDeveloperMode: true });
-  let enabled = 0;
-  for (const item of await chrome.management.getAll()) {
-    if (item.enabled || !ids.includes(item.id)) continue;
-    try { await chrome.management.setEnabled(item.id, true); enabled += 1; } catch {}
+  const items = await chrome.management.getAll();
+  let changed = 0;
+  for (const [ids, enabled] of [[wanted.disabled, false], [wanted.enabled, true]]) {
+    for (const item of items) {
+      if (item.enabled === enabled || !ids.includes(item.id)) continue;
+      try { await chrome.management.setEnabled(item.id, enabled); changed += 1; } catch {}
+    }
   }
-  return enabled;
-})(${JSON.stringify(extensionIds)})`,
+  return changed;
+})(${JSON.stringify(wanted)})`,
       { timeoutMs: 10_000 },
     );
   } finally {
